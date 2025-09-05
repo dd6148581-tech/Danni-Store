@@ -1,0 +1,266 @@
+"use client";
+import { useState, useEffect } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { PayPalScriptProvider, PayPalButtons } from "@paypal/react-paypal-js";
+import Image from "next/image";
+
+// Productos con stock, peso y categoría
+const products = [
+  { id: 1, name: "iPhone 15 Pro", price: 1200, category: "Laptops", image: "/iphone.jpg", stock: 5, weight: 2 },
+  { id: 2, name: "MacBook Pro", price: 2500, category: "Laptops", image: "/macbook.jpg", stock: 3, weight: 2.5 },
+  { id: 3, name: "AirPods Pro", price: 250, category: "Audio", image: "/airpods.jpg", stock: 10, weight: 0.3 },
+  { id: 4, name: "iPad Air", price: 800, category: "Tablets", image: "/ipad.jpg", stock: 7, weight: 1 },
+  { id: 5, name: "Apple Watch", price: 600, category: "Relojes", image: "/watch.jpg", stock: 8, weight: 0.2 },
+  { id: 6, name: "HomePod Mini", price: 150, category: "Audio", image: "/homepod.jpg", stock: 6, weight: 0.5 },
+  { id: 7, name: "Apple TV 4K", price: 200, category: "Accesorios", image: "/appletv.jpg", stock: 5, weight: 1 },
+  { id: 8, name: "Magic Keyboard", price: 120, category: "Accesorios", image: "/keyboard.jpg", stock: 10, weight: 0.8 },
+  { id: 9, name: "Magic Mouse", price: 80, category: "Accesorios", image: "/mouse.jpg", stock: 12, weight: 0.3 },
+  { id: 10, name: "AirTag Pack", price: 100, category: "Accesorios", image: "/airtag.jpg", stock: 15, weight: 0.2 },
+];
+
+// Cupones de descuento
+const coupons = {
+  "DESCUENTO10": 10,
+  "DESCUENTO50": 50,
+};
+
+// Toast
+const Toast = ({ message, onClose }) => (
+  <motion.div
+    initial={{ opacity: 0, y: -20 }}
+    animate={{ opacity: 1, y: 0 }}
+    exit={{ opacity: 0, y: -20 }}
+    className="fixed top-5 right-5 bg-blue-600 text-white px-4 py-2 rounded shadow-lg z-50"
+  >
+    {message}
+    <button className="ml-2 font-bold" onClick={onClose}>×</button>
+  </motion.div>
+);
+
+export default function Home() {
+  const [cart, setCart] = useState([]);
+  const [filter, setFilter] = useState("Todos");
+  const [search, setSearch] = useState("");
+  const [coupon, setCoupon] = useState("");
+  const [discount, setDiscount] = useState(0);
+  const [toast, setToast] = useState(null);
+  const [showModal, setShowModal] = useState(false);
+  const [orders, setOrders] = useState([]);
+
+  // Persistencia local
+  useEffect(() => {
+    const savedCart = JSON.parse(localStorage.getItem("cart")) || [];
+    const savedOrders = JSON.parse(localStorage.getItem("orders")) || [];
+    setCart(savedCart);
+    setOrders(savedOrders);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("cart", JSON.stringify(cart));
+  }, [cart]);
+
+  useEffect(() => {
+    localStorage.setItem("orders", JSON.stringify(orders));
+  }, [orders]);
+
+  // Carrito
+  const addToCart = (product) => {
+    const countInCart = cart.filter((item) => item.id === product.id).length;
+    if (countInCart < product.stock) {
+      setCart([...cart, product]);
+      setToast(`${product.name} agregado al carrito!`);
+    } else setToast("No hay más stock disponible de este producto");
+  };
+
+  const changeQuantity = (productId, quantity) => {
+    const product = products.find(p => p.id === productId);
+    if (quantity > product.stock) {
+      setToast("Cantidad supera el stock disponible");
+      return;
+    }
+    const newCart = cart.filter(item => item.id !== productId);
+    for (let i = 0; i < quantity; i++) newCart.push(product);
+    setCart(newCart);
+  };
+
+  const removeFromCart = (index) => setCart(cart.filter((_, i) => i !== index));
+
+  // Cupon
+  const applyCoupon = () => {
+    const c = coupons[coupon.toUpperCase()] || 0;
+    setDiscount(c);
+    if(c > 0) setToast(`Cupón aplicado: ${c}% de descuento!`);
+    else setToast("Cupón inválido");
+  };
+
+  // Filtrado
+  const filteredProducts = products.filter(p => 
+    (filter === "Todos" || p.category === filter) &&
+    p.name.toLowerCase().includes(search.toLowerCase())
+  );
+
+  // Cálculos
+  const subtotal = cart.reduce((acc, item) => acc + item.price, 0);
+  const tax = subtotal * 0.18;
+  const shipping = cart.reduce((acc, item) => {
+    if(item.category === "Laptops") return acc + item.weight * 10;
+    if(item.category === "Audio") return acc + item.weight * 5;
+    if(item.category === "Tablets") return acc + item.weight * 8;
+    if(item.category === "Relojes") return acc + item.weight * 3;
+    return acc + item.weight * 2;
+  }, 0);
+  const finalShipping = subtotal > 500 ? 0 : shipping;
+  const discountAmount = (subtotal * discount) / 100;
+  const total = subtotal + tax + finalShipping - discountAmount;
+
+  // Completar pedido
+  const completeOrder = (paymentMethod) => {
+    const newOrder = {
+      id: Date.now(),
+      items: cart,
+      total,
+      method: paymentMethod,
+      date: new Date().toLocaleString()
+    };
+    setOrders([newOrder, ...orders]);
+    setCart([]);
+    setShowModal(false);
+    setToast(`Pago completado con ${paymentMethod}!`);
+  };
+
+  return (
+    <PayPalScriptProvider options={{ "client-id": "TU_CLIENT_ID_AQUI", currency: "USD" }}>
+      <div className="min-h-screen bg-gray-50">
+        {/* NAV */}
+        <nav className="sticky top-0 z-50 bg-white border-b shadow-md">
+          <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
+            <h1 className="text-2xl font-bold text-gray-800">🛒 Nytolimastore</h1>
+            <button className="relative" onClick={() => setShowModal(true)}>
+              <span className="material-icons text-gray-700">shopping_cart</span>
+              {cart.length > 0 && (
+                <span className="absolute -top-2 -right-2 bg-red-500 text-white text-xs px-2 py-1 rounded-full">{cart.length}</span>
+              )}
+            </button>
+          </div>
+        </nav>
+
+        {/* FILTROS Y BUSCADOR */}
+        <div className="max-w-7xl mx-auto px-6 py-4 flex flex-wrap gap-4 items-center">
+          {["Todos", "Laptops", "Audio", "Tablets", "Relojes", "Accesorios"].map(cat => (
+            <button key={cat} onClick={() => setFilter(cat)}
+              className={`px-4 py-2 rounded-full text-sm font-medium ${filter === cat ? "bg-blue-600 text-white" : "bg-gray-200 text-gray-700"}`}>{cat}</button>
+          ))}
+          <input type="text" placeholder="Buscar producto..." value={search} onChange={(e) => setSearch(e.target.value)}
+            className="px-4 py-2 border rounded-lg flex-1 min-w-[200px]" />
+        </div>
+
+        {/* PRODUCTOS */}
+        <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 py-6">
+          {filteredProducts.map(product => (
+            <motion.div key={product.id} initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} whileHover={{ scale: 1.05 }}
+              className="bg-white rounded-2xl shadow-md p-4 flex flex-col items-center">
+              <Image src={product.image} alt={product.name} width={150} height={150} className="rounded-lg" />
+              <h3 className="mt-2 font-semibold text-lg">{product.name}</h3>
+              <p className="text-gray-600">${product.price.toFixed(2)}</p>
+              <p className="text-sm text-gray-500">Stock: {product.stock}</p>
+              <button onClick={() => addToCart(product)}
+                className="mt-3 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition">Añadir al carrito</button>
+            </motion.div>
+          ))}
+        </div>
+
+        {/* MODAL CARRITO */}
+        <AnimatePresence>
+          {showModal && (
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50">
+              <motion.div initial={{ scale: 0.8 }} animate={{ scale: 1 }} exit={{ scale: 0.8 }}
+                className="bg-white rounded-2xl shadow-lg p-6 max-w-lg w-full relative overflow-y-auto max-h-[80vh]">
+                <button className="absolute top-2 right-2 text-gray-500 font-bold text-xl" onClick={() => setShowModal(false)}>×</button>
+                <h2 className="text-xl font-bold mb-4">🛍 Tu carrito</h2>
+                {cart.length === 0 ? <p>Tu carrito está vacío.</p> : (
+                  <>
+                    <ul>
+                      {[...new Set(cart.map(c => c.id))].map(id => {
+                        const product = products.find(p => p.id === id);
+                        const quantity = cart.filter(i => i.id === id).length;
+                        return (
+                          <li key={id} className="flex justify-between items-center border-b py-2">
+                            <span>{product.name} - ${product.price.toFixed(2)} x {quantity}</span>
+                            <div className="flex gap-2 items-center">
+                              <input type="number" min="1" max={product.stock} value={quantity} onChange={(e) => changeQuantity(id, parseInt(e.target.value))}
+                                className="w-16 px-2 py-1 border rounded-lg" />
+                              <button onClick={() => removeFromCart(cart.findIndex(item => item.id === id))}
+                                className="text-red-500 hover:text-red-700">Quitar</button>
+                            </div>
+                          </li>
+                        )
+                      })}
+                    </ul>
+
+                    {/* CUPON */}
+                    <div className="mt-4 flex gap-2 items-center">
+                      <input type="text" placeholder="Código de cupón" value={coupon} onChange={(e) => setCoupon(e.target.value)}
+                        className="px-4 py-2 border rounded-lg flex-1" />
+                      <button onClick={applyCoupon} className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition">
+                        Aplicar
+                      </button>
+                    </div>
+
+                    {/* RESUMEN */}
+                    <div className="mt-4 border-t pt-4 text-right space-y-2">
+                      <p>Subtotal: <strong>${subtotal.toFixed(2)}</strong></p>
+                      <p>Descuento: <strong>${discountAmount.toFixed(2)}</strong></p>
+                      <p>Impuestos (18%): <strong>${tax.toFixed(2)}</strong></p>
+                      <p>Envío: <strong>${finalShipping.toFixed(2)}</strong></p>
+                      <p className="text-lg font-bold">TOTAL: ${total.toFixed(2)}</p>
+                    </div>
+
+                    {/* BOTONES DE PAGO */}
+                    <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <h4 className="font-semibold mb-2">Pagar con PayPal</h4>
+                        <PayPalButtons style={{ layout: "vertical" }}
+                          createOrder={(data, actions) => actions.order.create({ purchase_units: [{ amount: { value: total.toFixed(2) } }] })}
+                          onApprove={(data, actions) => actions.order.capture().then(() => completeOrder("PayPal"))}
+                          onError={() => setToast("Error en el pago de PayPal")}
+                        />
+                      </div>
+                      <div className="text-center">
+                        <h4 className="font-semibold mb-2">Pagar con Yape</h4>
+                        <motion.img src="/yape-qr.png" alt="Yape QR" className="w-40 mx-auto rounded-lg shadow-lg" whileHover={{ scale: 1.1 }} />
+                        <button className="mt-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition"
+                          onClick={() => completeOrder("Yape")}>He pagado con Yape</button>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {/* HISTORIAL DE PEDIDOS */}
+                {orders.length > 0 && (
+                  <div className="mt-6 border-t pt-4">
+                    <h3 className="font-semibold text-lg mb-2">📜 Historial de pedidos</h3>
+                    <ul className="space-y-2 text-sm">
+                      {orders.map(o => (
+                        <li key={o.id} className="border p-2 rounded-lg bg-gray-50">
+                          <p><strong>{o.date}</strong> - {o.method}</p>
+                          <p>Total: ${o.total.toFixed(2)}</p>
+                          <p>Items: {o.items.map(i => i.name).join(", ")}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* TOAST */}
+        <AnimatePresence>
+          {toast && <Toast message={toast} onClose={() => setToast(null)} />}
+        </AnimatePresence>
+      </div>
+    </PayPalScriptProvider>
+  );
+}
